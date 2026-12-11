@@ -21,7 +21,7 @@ async fn main() -> utils::Result<()> {
     let blocklist = match Blocklist::from_file(HOSTS_FILE) {
         Ok(bl) => Arc::new(bl),
         Err(e) => {
-            error::!(
+            error!(
                 "Failed to load blocklist: {}. Make sure the file exists!",
                 e
             );
