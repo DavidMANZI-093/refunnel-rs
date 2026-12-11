@@ -11,7 +11,10 @@ use hickory_proto::{
 use tokio::{net::UdpSocket, time::timeout};
 
 use crate::{
-    core::{DnsPacket, cache::Cache},
+    core::{
+        DnsPacket,
+        cache::{Cache, QType},
+    },
     debug, trace,
     utils::{AppError, Result},
     warn,
@@ -26,29 +29,18 @@ pub async fn resolve(
     domain: &str,
     cache: Arc<Cache>,
 ) -> Result<Vec<u8>> {
-    if let Some(cached_ip) = cache.get(domain) {
-        let query_type = request
-            .queries()
-            .first()
-            .map(|q| q.query_type())
-            .unwrap_or(hickory_proto::rr::RecordType::A);
+    let query_qtype = request
+        .queries()
+        .first()
+        .and_then(|query| qtype_from_record_type(query.query_type()));
 
-        let is_match = matches!(
-            (query_type, cached_ip),
-            (RecordType::A, IpAddr::V4(_)) | (RecordType::AAAA, IpAddr::V6(_))
-        );
+    if let Some(qtype) = query_qtype
+        && let Some(cached_ip) = cache.get(domain, qtype)
+    {
+        trace!("Cache HIT for {} ({:?}) -> {}", domain, qtype, cached_ip);
 
-        if is_match {
-            trace!("Cache HIT for {} -> {}", domain, cached_ip);
-
-            if let Ok(response_bytes) = DnsPacket::build_cached_response(request, cached_ip) {
-                return Ok(response_bytes);
-            }
-        } else {
-            debug!(
-                "Cache type miss: {} asked for {:?} but cache holds {}",
-                domain, query_type, cached_ip
-            );
+        if let Ok(response_bytes) = DnsPacket::build_cached_response(request, cached_ip) {
+            return Ok(response_bytes);
         }
     }
 
@@ -91,25 +83,32 @@ pub async fn resolve(
     }
 }
 
+fn qtype_from_record_type(record_type: RecordType) -> Option<QType> {
+    match record_type {
+        RecordType::A => Some(QType::A),
+        RecordType::AAAA => Some(QType::Aaaa),
+        _ => None,
+    }
+}
+
 fn cache_upstream_response(domain: &str, response: &Message, cache: &Arc<Cache>) {
     for record in response.answers() {
         let ttl = record.ttl() as u64;
 
-        let data = record.data();
-
-        let ip_addr = match data {
-            RData::A(ipv4) => Some(IpAddr::V4((*ipv4).into())),
-            RData::AAAA(ipv6) => Some(IpAddr::V6((*ipv6).into())),
-            _ => None,
+        let (qtype, ip) = match record.data() {
+            RData::A(ipv4) => (QType::A, IpAddr::V4((*ipv4).into())),
+            RData::AAAA(ipv6) => (QType::Aaaa, IpAddr::V6((*ipv6).into())),
+            _ => continue,
         };
 
-        if let Some(ip) = ip_addr {
-            debug!("Caching {} -> {} for {} seconds", domain, ip, ttl);
-            cache.insert(domain.to_string(), ip, ttl);
+        debug!(
+            "Caching {} ({:?}) -> {} for {} seconds",
+            domain, qtype, ip, ttl
+        );
+        cache.insert(domain.to_string(), qtype, ip, ttl);
 
-            // break after first valid IP.
-            // round-robin DNS might return multiple
-            break;
-        }
+        // break after first valid IP.
+        // round-robin DNS might return multiple
+        break;
     }
 }
