@@ -6,7 +6,7 @@ pub enum AppError {
     Io(#[from] std::io::Error),
 
     #[error("DNS protocol error: {0}")]
-    Dns(#[from] hickory_proto::ProtoError),
+    Dns(#[from] simple_dns::SimpleDnsError),
 
     #[error("Failed to load blocklist: {0}")]
     Blocklist(String),

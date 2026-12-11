@@ -1,13 +1,14 @@
 use std::{net::SocketAddr, sync::Arc};
 
+use simple_dns::{OPCODE, PacketFlag, SimpleDnsError, header_buffer};
 use tokio::net::UdpSocket;
 
 use crate::{
     core::{Blocklist, DnsPacket, cache::Cache},
     debug, error, info,
-    services::upstream::resolve,
+    services::upstream::{forward_raw, resolve},
     trace,
-    utils::Result,
+    utils::{AppError, Result},
 };
 
 pub struct Server {
@@ -66,7 +67,20 @@ impl Server {
         cache: Arc<Cache>,
         socket: Arc<UdpSocket>,
     ) -> Result<()> {
-        let message = DnsPacket::parse(&payload)?;
+        let message = match DnsPacket::parse(&payload) {
+            Ok(message) => message,
+            Err(AppError::Dns(SimpleDnsError::InvalidQType(qtype))) if is_plain_query(&payload) => {
+                info!(
+                    "Forwarding raw query with unsupported QTYPE {} (simple-dns workaround)",
+                    qtype
+                );
+
+                let response_bytes = forward_raw(&payload).await?;
+                socket.send_to(&response_bytes, peer_addr).await?;
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
 
         let domain = match DnsPacket::extract_domain(&message) {
             Some(d) => d,
@@ -98,4 +112,13 @@ impl Server {
 
         Ok(())
     }
+}
+
+fn is_plain_query(payload: &[u8]) -> bool {
+    matches!(header_buffer::opcode(payload), Ok(OPCODE::StandardQuery))
+        && matches!(
+            header_buffer::has_flags(payload, PacketFlag::RESPONSE),
+            Ok(false)
+        )
+        && matches!(header_buffer::questions(payload), Ok(1))
 }

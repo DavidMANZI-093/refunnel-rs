@@ -1,9 +1,6 @@
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 
-use hickory_proto::{
-    op::{Message, MessageType, ResponseCode},
-    rr::{RData, Record, RecordType},
-};
+use simple_dns::{CLASS, Packet, PacketFlag, QTYPE, ResourceRecord, TYPE, rdata::RData};
 
 use crate::{
     debug, trace,
@@ -13,79 +10,96 @@ use crate::{
 pub struct DnsPacket;
 
 impl DnsPacket {
-    pub fn parse(buf: &[u8]) -> Result<Message> {
-        let message = Message::from_vec(buf).map_err(AppError::Dns)?;
-        Ok(message)
+    pub fn parse(buf: &[u8]) -> Result<Packet<'_>> {
+        Packet::parse(buf).map_err(AppError::Dns)
     }
 
-    pub fn extract_domain(msg: &Message) -> Option<String> {
-        let query = msg.queries().first()?;
-        let name = query.name().to_string();
+    pub fn extract_domain(msg: &Packet<'_>) -> Option<String> {
+        let query = msg.questions.first()?;
+        let name = query.qname.to_string();
 
         Some(name.trim_end_matches('.').to_lowercase())
     }
 
-    pub fn build_sinkhole(request: &Message) -> Result<Vec<u8>> {
+    pub fn build_sinkhole(request: &Packet<'_>) -> Result<Vec<u8>> {
         trace!("Building sinkhole response for query ID: {}", request.id());
 
-        let mut response = Message::new();
+        let mut response = Packet::new_reply(request.id());
 
-        response.set_id(request.id());
-        response.set_message_type(MessageType::Response);
-        response.set_response_code(ResponseCode::NoError);
+        // Echo the question section and the relevant query flags.
+        response.questions = request.questions.clone();
+        *response.opcode_mut() = request.opcode();
 
-        for query in request.queries() {
-            let mut record = Record::update0(query.name().clone(), 300, query.query_type());
+        if request.has_flags(PacketFlag::RECURSION_DESIRED) {
+            response.set_flags(PacketFlag::RECURSION_DESIRED);
+        }
+        response.set_flags(PacketFlag::RECURSION_AVAILABLE);
 
-            match query.query_type() {
-                RecordType::A => {
-                    record.set_data(RData::A(Ipv4Addr::new(0, 0, 0, 0).into()));
-                    response.add_answer(record);
+        for query in &request.questions {
+            match query.qtype {
+                QTYPE::TYPE(TYPE::A) => {
+                    response.answers.push(ResourceRecord::new(
+                        query.qname.clone(),
+                        CLASS::IN,
+                        300,
+                        RData::A(Ipv4Addr::UNSPECIFIED.into()),
+                    ));
                 }
-                RecordType::AAAA => {
-                    record.set_data(RData::AAAA(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0).into()));
-                    response.add_answer(record);
+                QTYPE::TYPE(TYPE::AAAA) => {
+                    response.answers.push(ResourceRecord::new(
+                        query.qname.clone(),
+                        CLASS::IN,
+                        300,
+                        RData::AAAA(Ipv6Addr::UNSPECIFIED.into()),
+                    ));
                 }
                 _ => {
-                    debug!(
-                        "Unhandled query type for blocked domain: {:?}",
-                        query.query_type()
-                    );
+                    debug!("Unhandled query type for blocked domain: {:?}", query.qtype);
                 }
             }
         }
 
-        response.to_vec().map_err(AppError::Dns)
+        response.build_bytes_vec().map_err(AppError::Dns)
     }
 
-    pub fn build_cached_response(request: &Message, ip: std::net::IpAddr) -> Result<Vec<u8>> {
+    pub fn build_cached_response(request: &Packet<'_>, ip: IpAddr) -> Result<Vec<u8>> {
         trace!("Building cached response for query ID: {}", request.id());
 
-        let mut response = Message::new();
+        let mut response = Packet::new_reply(request.id());
 
-        response.set_id(request.id());
-        response.set_message_type(MessageType::Response);
-        response.set_response_code(ResponseCode::NoError);
-        response.add_queries(request.queries().to_vec());
+        // Echo the question section and the relevant query flags.
+        response.questions = request.questions.clone();
+        *response.opcode_mut() = request.opcode();
 
-        for query in request.queries() {
-            let mut record = Record::update0(query.name().clone(), 60, query.query_type());
+        if request.has_flags(PacketFlag::RECURSION_DESIRED) {
+            response.set_flags(PacketFlag::RECURSION_DESIRED);
+        }
+        response.set_flags(PacketFlag::RECURSION_AVAILABLE);
 
-            match (query.query_type(), ip) {
-                (RecordType::A, std::net::IpAddr::V4(ipv4)) => {
-                    record.set_data(RData::A(ipv4.into()));
-                    response.add_answer(record);
+        for query in &request.questions {
+            match (query.qtype, ip) {
+                (QTYPE::TYPE(TYPE::A), IpAddr::V4(ipv4)) => {
+                    response.answers.push(ResourceRecord::new(
+                        query.qname.clone(),
+                        CLASS::IN,
+                        60,
+                        RData::A(ipv4.into()),
+                    ));
                 }
-                (RecordType::AAAA, std::net::IpAddr::V6(ipv6)) => {
-                    record.set_data(RData::AAAA(ipv6.into()));
-                    response.add_answer(record);
+                (QTYPE::TYPE(TYPE::AAAA), IpAddr::V6(ipv6)) => {
+                    response.answers.push(ResourceRecord::new(
+                        query.qname.clone(),
+                        CLASS::IN,
+                        60,
+                        RData::AAAA(ipv6.into()),
+                    ));
                 }
                 _ => {
-                    debug!("Cache type mismatch for: {:?}", query.query_type());
+                    debug!("Cache type mismatch for: {:?}", query.qtype);
                 }
             }
         }
 
-        response.to_vec().map_err(AppError::Dns)
+        response.build_bytes_vec().map_err(AppError::Dns)
     }
 }
