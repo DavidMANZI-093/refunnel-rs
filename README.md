@@ -1,46 +1,42 @@
-# refunnel
+## refunnel
 
-> A fast, lightweight DNS sinkhole written in Rust. Blocks ads, trackers, and malware at the DNS layer — before a single byte of unwanted content reaches your network.
+A fast, lightweight DNS sinkhole. Blocks ads, trackers, and malware at the DNS layer, before a single byte of unwanted content reaches your network.
 
+### Features
 
-## Features
+- **DNS sinkhole:** Blocked A/AAAA queries resolve to `0.0.0.0` / `::`; other blocked query types receive an empty NOERROR response
+- **hosts-format blocklists:** Reads the standard `hosts` format used by [StevenBlack/hosts](https://github.com/StevenBlack/hosts); the base list currently contains ~87,000 unique domains
+- **LRU answer cache:** Caches up to 10,000 A/AAAA answers (one per domain and record type) in memory, expires them using the upstream TTL, and reports the remaining TTL in cached replies
+- **Cloudflare upstream:** Forwards allowed queries to the hardcoded `1.1.1.1:53` resolver with a 2-second timeout
+- **Async core:** Built on Tokio; each query is handled in its own task without blocking the receive loop
 
-- **DNS sinkhole** — Blocked domains receive a `0.0.0.0` / `::` response, silently dropping the connection
-- **StevenBlack compatible** — Reads the standard `hosts`-format blocklist (120,000+ domains out of the box)
-- **LRU response cache** — Caches up to 10,000 upstream responses in memory with full TTL respect
-- **Cloudflare upstream** — Forwards allowed queries to `1.1.1.1:53` with a 2-second timeout
-- **Structured logging** — Configurable verbosity via the `RUST_LOG` environment variable
-- **Async core** — Built on Tokio; handles concurrent queries without blocking
-
-
-## How It Works
+### How It Works
 
 ```
-Client DNS Query
-      │
-      ▼
- ┌──────────────┐    blocked?    ┌───────────────────────┐
- │  refunnel    │ ──────────────▶│  Sinkhole Response    │
- │  (port 53)   │                │  A: 0.0.0.0 / AAAA :: │
- └─────┬────────┘                └───────────────────────┘
-       │ allowed
-       ▼
- ┌──────────────┐   cache hit?   ┌───────────────────────┐
- │  LRU Cache   │ ──────────────▶│  Cached Response      │
- │ (10k entries)│                │  (TTL-aware)          │
- └─────┬────────┘                └───────────────────────┘
-       │ cache miss
-       ▼
- ┌──────────────┐                ┌───────────────────────┐
- │  Cloudflare  │ ──────────────▶│  Live Response        │
- │  1.1.1.1:53  │                │  (cached for next use)│
- └──────────────┘                └───────────────────────┘
+ Client DNS Query
+       │
+       v
+┌──────────────┐    blocked?     ┌───────────────────────┐
+│  refunnel    │ ──────────────> │  Sinkhole Response    │
+│  (port 53)   │                 │  A: 0.0.0.0 / AAAA :: │
+└─────┬────────┘                 └───────────────────────┘
+      │ allowed
+      v
+┌──────────────┐   cache hit?    ┌───────────────────────┐
+│  LRU Cache   │ ──────────────> │  Cached Response      │
+│ (10k entries)│                 │  (remaining TTL)      │
+└─────┬────────┘                 └───────────────────────┘
+      │ cache miss
+      v
+┌──────────────┐                 ┌───────────────────────┐
+│  Cloudflare  │ ──────────────> │  Live Response        │
+│  1.1.1.1:53  │                 │  (cached for next use)│
+└──────────────┘                 └───────────────────────┘
 ```
 
-The blocklist is loaded from `hosts.txt` once at startup and held entirely in memory using a hash set for O(1) lookups.
+The blocklist is loaded from `hosts.txt` once at startup and held entirely in memory as a hash set for average O(1) lookups.
 
-
-## Building from Source
+### Building from Source
 
 **Prerequisites:** [Rust toolchain](https://rustup.rs/) (edition 2024 / Rust 1.85+)
 
@@ -50,64 +46,69 @@ cd refunnel-rs
 cargo build --release
 
 # Install the binary
-sudo cp target/release/refunnel-rs /usr/local/bin/refunnel
+sudo cp target/release/refunnel /usr/local/bin/refunnel
 ```
 
+### Blocklist Setup
 
-## Blocklist Setup
+`refunnel` reads `hosts.txt` from its working directory at startup. The service definitions below set that directory to `/etc/refunnel`. When running manually, start the binary from the directory that contains `hosts.txt`. The file must exist before the process is started.
 
-`refunnel` reads its blocklist from `/etc/refunnel/hosts.txt` at startup. The file must exist before the service is started.
-
-### Create the config directory
+#### Create the config directory
 
 ```bash
 sudo mkdir -p /etc/refunnel
 ```
 
-### Download the StevenBlack unified hosts list
+#### Download the StevenBlack unified hosts list
 
 The [StevenBlack/hosts](https://github.com/StevenBlack/hosts) project maintains a curated, regularly-updated blocklist aggregated from multiple trusted sources.
 
-**Base list** — adware + malware (~120,000 domains):
+**Base list** &mdash; adware + malware (~87,000 unique domains):
+
 ```bash
-sudo curl -o /etc/refunnel/hosts.txt \
+sudo curl -fsS -o /etc/refunnel/hosts.txt \
   https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
 ```
 
-**Extended variants** — choose the one that fits your network policy:
+**Extended variants** &mdash; choose the one that fits your network policy:
 
-| Variant | Blocks | URL path |
-|---|---|---|
-| Base | Adware + Malware | `master/hosts` |
-| + Social | + Social media | `alternates/social/hosts` |
-| + Gambling | + Gambling sites | `alternates/gambling/hosts` |
-| + Porn | + Adult content | `alternates/porn/hosts` |
-| Everything | All of the above | `alternates/fakenews-gambling-porn-social/hosts` |
+| Variant     | Blocks           | Approx. domains | List                                                                                                                                                        |
+| ----------- | ---------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Base        | Adware + malware | ~87,000         | [hosts](https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts)                                                                                   |
+| + Social    | + Social media   | ~92,000         | [alternates/social/hosts](https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/social/hosts)                                               |
+| + Gambling  | + Gambling sites | ~95,000         | [alternates/gambling/hosts](https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling/hosts)                                           |
+| + Porn      | + Adult content  | ~164,000        | [alternates/porn/hosts](https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/porn/hosts)                                                   |
+| + Fake news | + Fake news      | ~90,000         | [alternates/fakenews/hosts](https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/fakenews/hosts)                                           |
+| Everything  | All of the above | ~177,000        | [alternates/fakenews-gambling-porn-social/hosts](https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/fakenews-gambling-porn-social/hosts) |
+
+_Sizes are unique-domain counts from the upstream lists as of December 2026. The lists change over time._
 
 ```bash
-# Example — base + social media:
-sudo curl -o /etc/refunnel/hosts.txt \
+# Example: base + social media:
+sudo curl -fsS -o /etc/refunnel/hosts.txt \
   https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/social/hosts
 ```
 
-> The blocklist is loaded **once at startup**. A service restart is required after updating the file.
+_The blocklist is loaded **once at startup**. A service restart is required after updating the file._
 
+### Running as a Service
 
-## Running as a Service
+#### systemd (Ubuntu, Debian, Fedora, Arch, and most modern Linux)
 
-### systemd (Ubuntu, Debian, Fedora, Arch, and most modern Linux)
+##### 1. Create a dedicated service user
 
-#### 1. Create a dedicated service user
-
-Running as a dedicated unprivileged user limits the blast radius if the process is ever compromised. The user is granted only the capability to bind port 53 — nothing else.
+Running as a dedicated unprivileged user limits the blast radius if the process is ever compromised. The user is granted only the capability to bind port 53 (nothing else).
 
 ```bash
-sudo useradd --system --no-create-home --shell /usr/sbin/nologin refunnel
+sudo groupadd --system refunnel
+sudo useradd --system --gid refunnel --no-create-home --shell /usr/sbin/nologin refunnel
 sudo chown root:refunnel /etc/refunnel/hosts.txt
 sudo chmod 640 /etc/refunnel/hosts.txt
 ```
 
-#### 2. Create the unit file
+_Skip the `groupadd` / `useradd` commands if the group and user already exist_
+
+##### 2. Create the unit file
 
 Create `/etc/systemd/system/refunnel.service`:
 
@@ -134,21 +135,18 @@ RestartSec=5s
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 CapabilityBoundingSet=CAP_NET_BIND_SERVICE
 
-# Sandboxing — limits what the process can touch even if compromised
+# Sandboxing: limits what the process can touch even if compromised
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 PrivateTmp=yes
 ReadOnlyPaths=/etc/refunnel
 
-# Log level — see the Logging section for available levels
-Environment=RUST_LOG=info
-
 [Install]
 WantedBy=multi-user.target
 ```
 
-#### 3. Enable and start
+##### 3. Enable and start
 
 ```bash
 sudo systemctl daemon-reload
@@ -157,18 +155,24 @@ sudo systemctl start refunnel
 sudo systemctl status refunnel
 ```
 
+#### OpenRC (Alpine Linux, Gentoo, Artix)
 
-### OpenRC (Alpine Linux, Gentoo, Artix)
+_**Note:** On Alpine, `sudo` may not be installed. Use `doas` or run the commands as root._
 
-#### 1. Create the service user
+##### 1. Create the service user
+
+BusyBox `adduser -S` does **not** create a matching group on its own, so create the group explicitly first:
 
 ```bash
-sudo adduser -S -H -s /sbin/nologin refunnel
+sudo addgroup -S refunnel
+sudo adduser -S -D -H -s /sbin/nologin -G refunnel refunnel
 sudo chown root:refunnel /etc/refunnel/hosts.txt
 sudo chmod 640 /etc/refunnel/hosts.txt
 ```
 
-#### 2. Create the init script
+_Skip the `addgroup` / `adduser` commands if the group and user already exist._
+
+##### 2. Create the init script
 
 Create `/etc/init.d/refunnel`:
 
@@ -183,15 +187,19 @@ command_background=true
 pidfile="/run/${RC_SVCNAME}.pid"
 directory="/etc/refunnel"
 
-export RUST_LOG="${RUST_LOG:-info}"
+# Allow the unprivileged service user to bind port 53.
+capabilities="^cap_net_bind_service"
+
+# All log output goes to stderr.
+error_log="/var/log/refunnel.log"
 
 depend() {
-    need net
-    after firewall
+  need net
+  after firewall
 }
 ```
 
-#### 3. Enable and start
+##### 3. Enable and start
 
 ```bash
 sudo chmod +x /etc/init.d/refunnel
@@ -199,26 +207,13 @@ sudo rc-update add refunnel default
 sudo rc-service refunnel start
 ```
 
-> **Other init systems (runit, s6, SysV):** The binary is a straightforward long-running process that reads from `/etc/refunnel` and writes to stdout/stderr. Adapt the above to your init system's service definition format accordingly.
+> **Other init systems (runit, s6, SysV):** The binary is a straightforward long-running process that reads `hosts.txt` from its working directory and writes to stderr. Adapt the above to your init system's service definition format accordingly.
 
+### Logging
 
-## Logging
+`refunnel` uses a small built-in logger rather than a logging framework. Every message is written to stderr, and all levels are always emitted; `debug` and `trace` output can be verbose under load.
 
-`refunnel` uses structured logging via the [`tracing`](https://docs.rs/tracing) crate. The log level is controlled by the `RUST_LOG` environment variable.
-
-### Log levels
-
-| `RUST_LOG` value | What is logged |
-|---|---|
-| `error` | Failures only (parse errors, socket errors) |
-| `warn` | Upstream timeouts, network warnings |
-| `info` | **Default** — blocked domains, startup info, blocklist load count |
-| `debug` | Cache hits/misses, type mismatches, upstream queries |
-| `trace` | Every packet received and sent (very verbose) |
-
-The default is `info` when `RUST_LOG` is not set.
-
-### Viewing logs (systemd / journald)
+#### systemd / journald
 
 ```bash
 # Live tail
@@ -234,79 +229,59 @@ journalctl -u refunnel -b
 journalctl -u refunnel -f -g "BLOCKED"
 ```
 
-### Changing the log level without editing the unit file
+#### OpenRC
 
-Use a systemd drop-in override so your changes survive package updates:
-
-```bash
-sudo systemctl edit refunnel
-```
-
-This opens an editor. Add:
-
-```ini
-[Service]
-Environment=RUST_LOG=debug
-```
-
-Then apply:
-
-```bash
-sudo systemctl restart refunnel
-```
-
-### Viewing logs (OpenRC)
-
-OpenRC services log to stdout/stderr. To persist logs, redirect via `syslog`:
+OpenRC services log to the console by default. To persist the output, set `error_log` in `/etc/init.d/refunnel`:
 
 ```sh
-# In /etc/init.d/refunnel, update the command line:
-command_args="2>&1 | logger -t refunnel"
+error_log="/var/log/refunnel.log"
 ```
 
-Then view with:
+Then restart the service and follow the file:
+
 ```bash
-grep refunnel /var/log/messages
+sudo rc-service refunnel restart
+tail -f /var/log/refunnel.log
 ```
 
-
-## Updating the Blocklist
+### Updating the Blocklist
 
 The blocklist is loaded once at startup. To apply an updated list:
 
 ```bash
 # 1. Re-download
-sudo curl -o /etc/refunnel/hosts.txt \
+sudo curl -fsS -o /etc/refunnel/hosts.txt \
   https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
 
 # 2. Restart the service
-sudo systemctl restart refunnel   # systemd
+sudo systemctl restart refunnel # systemd
 # sudo rc-service refunnel restart  # OpenRC
 ```
 
 To keep the list fresh automatically, add a cron job or systemd timer:
 
 ```bash
-# Example cron — update every Sunday at 03:00
+# Example cron: update every Sunday at 03:00
 sudo crontab -e
 # Add:
-0 3 * * 0 curl -so /etc/refunnel/hosts.txt https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts && systemctl restart refunnel
+0 3 * * 0 curl -fsS -o /etc/refunnel/hosts.txt https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts && systemctl restart refunnel
 ```
 
+### Pointing Devices at refunnel
 
-## Pointing Devices at refunnel
-
-Once the service is running, direct DNS traffic to it by setting the DNS server to the IP address of the host running `refunnel`.
+Once the service is running, direct DNS traffic to it by setting the DNS server to the IP address of the host running `refunnel`. Make sure nothing else (such as `systemd-resolved`) is already listening on port 53.
 
 **Router (recommended):** Set the DNS server in your router's DHCP settings. All devices on the network will use `refunnel` automatically.
 
 **Single host (Linux):**
+
 ```bash
 # /etc/resolv.conf
 nameserver 127.0.0.1
 ```
 
 **Verify it's working:**
+
 ```bash
 # Should resolve normally:
 dig @127.0.0.1 example.com
@@ -315,7 +290,12 @@ dig @127.0.0.1 example.com
 dig @127.0.0.1 doubleclick.net
 ```
 
+### Limitations
 
-## License
+- Listens for DNS over UDP on `0.0.0.0:53` only; TCP and IPv6 transport are not implemented.
+- The blocklist is loaded once at startup; changes require a restart.
+- Queries whose QTYPE `simple-dns` cannot represent are forwarded to the upstream resolver without blocklist or cache processing.
 
-MIT
+### License
+
+MIT &mdash; see [LICENSE](LICENSE).
