@@ -57,7 +57,7 @@ dependencies = [
 
 [[package]]
 name = "refunnel-rs"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lru",
  "simple-dns",

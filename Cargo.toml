@@ -1,7 +1,12 @@
 [package]
 name = "refunnel-rs"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
+license = "MIT"
+
+[[bin]]
+name = "refunnel"
+path = "src/main.rs"
 
 [dependencies]
 lru = { version = "0.19.2", default-features = false }
