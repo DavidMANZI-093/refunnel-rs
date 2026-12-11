@@ -33,17 +33,24 @@ impl Cache {
         }
     }
 
-    pub fn get(&self, domain: &str, qtype: QType) -> Option<IpAddr> {
+    pub fn get(&self, domain: &str, qtype: QType) -> Option<(IpAddr, u32)> {
         let key = (domain.to_owned(), qtype);
         let mut cache = self.inner.lock().expect("Cache lock poisoned");
+        let now = Instant::now();
 
-        let found = cache
-            .get(&key)
-            .map(|record| (record.ip, Instant::now() < record.expires_at));
+        let found = cache.get(&key).map(|record| {
+            let remaining_ttl = record
+                .expires_at
+                .saturating_duration_since(now)
+                .as_secs()
+                .max(1) as u32;
+
+            (record.ip, remaining_ttl, now < record.expires_at)
+        });
 
         match found {
-            Some((ip, true)) => Some(ip),
-            Some((_, false)) => {
+            Some((ip, ttl, true)) => Some((ip, ttl)),
+            Some((_, _, false)) => {
                 debug!("Cache expired for {} ({:?})", domain, qtype);
                 cache.pop(&key);
                 None

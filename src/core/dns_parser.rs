@@ -61,7 +61,7 @@ impl DnsPacket {
         response.build_bytes_vec().map_err(AppError::Dns)
     }
 
-    pub fn build_cached_response(request: &Packet<'_>, ip: IpAddr) -> Result<Vec<u8>> {
+    pub fn build_cached_response(request: &Packet<'_>, ip: IpAddr, ttl: u32) -> Result<Vec<u8>> {
         trace!("Building cached response for query ID: {}", request.id());
 
         let mut response = Packet::new_reply(request.id());
@@ -81,7 +81,7 @@ impl DnsPacket {
                     response.answers.push(ResourceRecord::new(
                         query.qname.clone(),
                         CLASS::IN,
-                        60,
+                        ttl,
                         RData::A(ipv4.into()),
                     ));
                 }
@@ -89,7 +89,7 @@ impl DnsPacket {
                     response.answers.push(ResourceRecord::new(
                         query.qname.clone(),
                         CLASS::IN,
-                        60,
+                        ttl,
                         RData::AAAA(ipv6.into()),
                     ));
                 }

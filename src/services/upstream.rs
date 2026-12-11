@@ -32,11 +32,14 @@ pub async fn resolve(
         .and_then(|query| cache_qtype(query.qtype));
 
     if let Some(qtype) = query_qtype
-        && let Some(cached_ip) = cache.get(domain, qtype)
+        && let Some((cached_ip, ttl)) = cache.get(domain, qtype)
     {
-        trace!("Cache HIT for {} ({:?}) -> {}", domain, qtype, cached_ip);
+        trace!(
+            "Cache HIT for {} ({:?}) -> {} (ttl {}s)",
+            domain, qtype, cached_ip, ttl
+        );
 
-        if let Ok(response_bytes) = DnsPacket::build_cached_response(request, cached_ip) {
+        if let Ok(response_bytes) = DnsPacket::build_cached_response(request, cached_ip, ttl) {
             return Ok(response_bytes);
         }
     }
