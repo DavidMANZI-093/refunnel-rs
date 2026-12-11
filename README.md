@@ -168,6 +168,11 @@ sudo addgroup -S refunnel
 sudo adduser -S -D -H -s /sbin/nologin -G refunnel refunnel
 sudo chown root:refunnel /etc/refunnel/hosts.txt
 sudo chmod 640 /etc/refunnel/hosts.txt
+
+# OpenRC opens error_log after dropping to this user.
+sudo touch /var/log/refunnel.log
+sudo chown refunnel:refunnel /var/log/refunnel.log
+sudo chmod 640 /var/log/refunnel.log
 ```
 
 _Skip the `addgroup` / `adduser` commands if the group and user already exist._
@@ -236,6 +241,8 @@ OpenRC services log to the console by default. To persist the output, set `error
 ```sh
 error_log="/var/log/refunnel.log"
 ```
+
+The file must stay writable by the `refunnel` user; if you rotate it, recreate it with `refunnel:refunnel` ownership.
 
 Then restart the service and follow the file:
 
