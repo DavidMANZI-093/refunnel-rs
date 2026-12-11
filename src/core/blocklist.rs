@@ -1,10 +1,9 @@
 use std::{
+    collections::HashSet,
     fs::File,
     io::{BufRead, BufReader},
     path::Path,
 };
-
-use ahash::AHashSet;
 
 use crate::{
     info,
@@ -12,7 +11,7 @@ use crate::{
 };
 
 pub struct Blocklist {
-    domains: AHashSet<String>,
+    domains: HashSet<String>,
 }
 
 impl Blocklist {
@@ -20,7 +19,7 @@ impl Blocklist {
         let file = File::open(&path).map_err(AppError::Io)?;
 
         let reader = BufReader::new(file);
-        let mut domains = AHashSet::new();
+        let mut domains = HashSet::new();
 
         for line in reader.lines() {
             let line = line.map_err(AppError::Io)?;

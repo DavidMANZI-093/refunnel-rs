@@ -26,7 +26,6 @@ impl DnsPacket {
 
         let mut response = Packet::new_reply(request.id());
 
-        // Echo the question section and the relevant query flags.
         response.questions = request.questions.clone();
         *response.opcode_mut() = request.opcode();
 
