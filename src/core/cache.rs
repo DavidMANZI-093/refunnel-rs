@@ -6,7 +6,8 @@ use std::{
 };
 
 use lru::LruCache;
-use tracing::debug;
+
+use crate::debug;
 
 #[derive(Debug, Clone)]
 pub struct CachedRecord {

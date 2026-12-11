@@ -4,9 +4,11 @@ use hickory_proto::{
     op::{Message, MessageType, ResponseCode},
     rr::{RData, Record, RecordType},
 };
-use tracing::{debug, trace};
 
-use crate::utils::{AppError, Result};
+use crate::{
+    debug, trace,
+    utils::{AppError, Result},
+};
 
 pub struct DnsPacket;
 

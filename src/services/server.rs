@@ -1,11 +1,12 @@
 use std::{net::SocketAddr, sync::Arc};
 
 use tokio::net::UdpSocket;
-use tracing::{debug, error, info, trace};
 
 use crate::{
     core::{Blocklist, DnsPacket, cache::Cache},
+    debug, error, info,
     services::upstream::resolve,
+    trace,
     utils::Result,
 };
 

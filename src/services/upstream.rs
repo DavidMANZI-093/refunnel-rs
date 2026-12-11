@@ -9,11 +9,12 @@ use hickory_proto::{
     rr::{RData, RecordType},
 };
 use tokio::{net::UdpSocket, time::timeout};
-use tracing::{debug, trace, warn};
 
 use crate::{
     core::{DnsPacket, cache::Cache},
+    debug, trace,
     utils::{AppError, Result},
+    warn,
 };
 
 const UPSTREAM_DNS: &str = "1.1.1.1:53"; // Cloudflare's primary DNS

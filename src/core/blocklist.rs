@@ -5,9 +5,11 @@ use std::{
 };
 
 use ahash::AHashSet;
-use tracing::info;
 
-use crate::utils::{AppError, Result};
+use crate::{
+    info,
+    utils::{AppError, Result},
+};
 
 pub struct Blocklist {
     domains: AHashSet<String>,
